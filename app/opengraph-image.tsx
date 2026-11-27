@@ -43,7 +43,6 @@ export default function Image() {
           display: "flex",
           flexDirection: "column",
           padding: "72px 80px",
-          zIndex: 1,
           flex: 1,
         }}
       >
@@ -146,7 +145,6 @@ export default function Image() {
           justifyContent: "space-between",
           padding: "24px 80px",
           borderTop: "1px solid #292524",
-          zIndex: 1,
         }}
       >
         <span style={{ fontSize: 16, color: "#57534e" }}>
