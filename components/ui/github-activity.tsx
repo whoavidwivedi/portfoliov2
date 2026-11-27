@@ -174,9 +174,33 @@ async function fetchRepos(login: string): Promise<RepoContribution[]> {
     })
 }
 
-function useGitHubUser(login?: string) {
-  const [data, setData] = React.useState<{
-    contributions: Contribution[]
+function useGitHubCalendar(login?: string) {
+  const [result, setResult] = React.useState<{
+    login: string
+    days: Contribution[] | null
+  }>()
+
+  React.useEffect(() => {
+    if (!login) return
+    let active = true
+
+    fetchCalendar(login)
+      .catch(() => null)
+      .then((days) => {
+        if (active) setResult({ login, days })
+      })
+
+    return () => {
+      active = false
+    }
+  }, [login])
+
+  return result && result.login === login ? result.days : undefined
+}
+
+function useGitHubRepos(login?: string) {
+  const [result, setResult] = React.useState<{
+    login: string
     repos: RepoContribution[]
   }>()
 
@@ -184,9 +208,9 @@ function useGitHubUser(login?: string) {
     if (!login) return
     let active = true
 
-    Promise.all([fetchCalendar(login), fetchRepos(login)])
-      .then(([contributions, repos]) => {
-        if (active && contributions) setData({ contributions, repos })
+    fetchRepos(login)
+      .then((repos) => {
+        if (active) setResult({ login, repos })
       })
       .catch(() => {})
 
@@ -195,7 +219,7 @@ function useGitHubUser(login?: string) {
     }
   }, [login])
 
-  return data
+  return result && result.login === login ? result.repos : undefined
 }
 
 function emptyDays(weeks: number): Contribution[] {
@@ -538,17 +562,20 @@ const GitHubActivity = ({
     onOpenChange?.(!open)
   }
 
-  const needsFetch = !contributionsProp.length || !reposProp.length
-  const fetched = useGitHubUser(needsFetch ? username : undefined)
+  const calendarLogin = contributionsProp.length ? undefined : username
+  const fetchedCalendar = useGitHubCalendar(calendarLogin)
+  const fetchedRepos = useGitHubRepos(reposProp.length ? undefined : username)
+  const loadingCalendar = Boolean(calendarLogin) && fetchedCalendar === undefined
+  const calendarUnavailable = fetchedCalendar === null
   const placeholder = React.useMemo(
-    () => (username ? emptyDays(weeksFor(months)) : []),
-    [username, months]
+    () => (calendarLogin ? emptyDays(weeksFor(months)) : []),
+    [calendarLogin, months]
   )
 
   const contributions = contributionsProp.length
     ? contributionsProp
-    : (fetched?.contributions ?? placeholder)
-  const repos = reposProp.length ? reposProp : (fetched?.repos ?? [])
+    : (fetchedCalendar ?? placeholder)
+  const repos = reposProp.length ? reposProp : (fetchedRepos ?? [])
 
   const scale = React.useMemo(() => toScale(accent), [accent])
   const transition = reduceMotion ? { duration: 0 } : SPRING
@@ -571,6 +598,10 @@ const GitHubActivity = ({
   const displayYear = year ?? (Number.isFinite(parsedYear) ? parsedYear : null)
   const heading = `${total} contributions${displayYear ? ` in ${displayYear}` : ""}`
 
+  let calendarHeading = heading
+  if (loadingCalendar) calendarHeading = "Loading GitHub contributions…"
+  if (calendarUnavailable) calendarHeading = "GitHub contributions unavailable"
+
   const gap = gapFor(cellSize)
   const columns = Math.min(
     Math.ceil(contributions.length / 7),
@@ -592,19 +623,30 @@ const GitHubActivity = ({
       style={{ width, ...style }}
       {...props}
     >
-      <p className="mb-4 px-1.5 text-base font-medium text-foreground">
-        {heading}
+      <p
+        className="mb-4 px-1.5 text-base font-medium text-foreground"
+        aria-live="polite"
+      >
+        {calendarHeading}
       </p>
 
-      <ContributionGrid
-        contributions={contributions}
-        scale={scale}
-        cellSize={cellSize}
-        months={months}
-        showMonths={showMonths}
-        label={heading}
-        reduceMotion={reduceMotion}
-      />
+      <div
+        inert={loadingCalendar || calendarUnavailable}
+        className={cn(calendarUnavailable && "invisible")}
+      >
+        <ContributionGrid
+          contributions={contributions}
+          scale={scale}
+          cellSize={cellSize}
+          months={months}
+          showMonths={showMonths && !loadingCalendar}
+          label={heading}
+          reduceMotion={reduceMotion}
+        />
+        {showMonths && loadingCalendar && (
+          <div aria-hidden style={{ height: 12 + gap }} />
+        )}
+      </div>
 
       {repos.length > 0 && (
         <motion.div
@@ -626,14 +668,11 @@ const GitHubActivity = ({
             onClick={toggle}
             aria-expanded={open}
             aria-controls={`${uid}-panel`}
-            aria-label={
-              open ? "Hide top repositories" : "Show top repositories"
-            }
             className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition-colors focus-visible:bg-foreground/5 focus-visible:outline-none"
           >
             <span className="truncate text-sm text-foreground">{label}</span>
 
-            <div className="flex items-center gap-3">
+            <div aria-hidden="true" className="flex items-center gap-3">
               {!open && (
                 <div className="flex items-center">
                   {repos.slice(0, STACK_LIMIT).map((repo, index) => (
